@@ -6,18 +6,17 @@ from cards import BattleContext
 
 class GameError(Exception):
     """Базовая ошибка игры."""
+    pass
 
 
 class NoDiceSelectedError(GameError):
     """Карта сыграна без выбранного кубика."""
-
     def __init__(self):
         super().__init__("Сначала кликните по кубику!")
 
 
 class InvalidDiceForCardError(GameError):
     """Значение кубика не подходит под требование карты."""
-
     def __init__(self, dice_val: int, condition_desc: str):
         self.dice_val = dice_val
         self.condition_desc = condition_desc
@@ -44,7 +43,6 @@ def log_calls(func):
 
 class DicePool:
     """Обёртка над списком кубиков с доступом как к обычному списку."""
-
     def __init__(self):
         self._dice: list[int] = []
 
@@ -85,19 +83,15 @@ class BattleEngine:
         self.enemies = enemies
         self.current_enemy_idx = 0
         self.enemy = self.enemies[self.current_enemy_idx]
-
         self.draw_pile = list(draw_pile or [])
         self.discard_pile: list = []
-
         self.dice_pool = DicePool()
         self._selected_dice_idx = None
         self.status_message = "Ваш ход! Выберите кубик и карту."
         self._game_state = "PLAYING"
-
         self.turn = 0
         self.rerolls_left = 2
         self.active_statuses = []  # тикание статусов пока не реализовано
-
         self.start_player_turn()
 
     @property
@@ -164,7 +158,6 @@ class BattleEngine:
     @log_calls
     def try_play_card(self, card_index: int):
         """Играет карту из руки выбранным кубиком.
-
         Бросает NoDiceSelectedError, InvalidDiceForCardError или
         GameOverError — их ловит main.py и показывает в статус-баре.
         """
@@ -180,9 +173,11 @@ class BattleEngine:
         if not card.can_use(dice_val):
             raise InvalidDiceForCardError(dice_val, card.condition_desc)
 
-        # сыгранная карта уходит в сброс
-        self.player.deck.pop(card_index)
-        self.discard_pile.append(card)
+        # === ИСПРАВЛЕНИЕ: универсальные карты остаются в руке ===
+        if not card.is_permanent:
+            self.player.deck.pop(card_index)
+            self.discard_pile.append(card)
+        # =========================================================
 
         ctx = BattleContext(
             dice_pool=list(self.dice_pool),
@@ -195,10 +190,8 @@ class BattleEngine:
 
         result = card.play(ctx, dice_val)
         self.rerolls_left = ctx.rerolls_left
-
         self.dice_pool.pop(self.selected_dice_idx)
         self.selected_dice_idx = None
-
         self.status_message = f"Использована '{card.name}' ({dice_val})!"
 
         # карта может вернуть спец-действие (реролл) или список статусов
