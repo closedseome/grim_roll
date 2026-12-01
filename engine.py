@@ -9,13 +9,15 @@ class GameError(Exception):
 
 
 class NoDiceSelectedError(GameError):
-    """Игрок попытался сыграть карту, не выбрав кубик."""
+    """Карта сыграна без выбранного кубика."""
+
     def __init__(self):
         super().__init__("Сначала кликните по кубику!")
 
 
 class InvalidDiceForCardError(GameError):
-    """Значение кубика не подходит для активации карты."""
+    """Значение кубика не подходит под требование карты."""
+
     def __init__(self, dice_val: int, condition_desc: str):
         self.dice_val = dice_val
         self.condition_desc = condition_desc
@@ -25,12 +27,12 @@ class InvalidDiceForCardError(GameError):
 
 
 class GameOverError(GameError):
-    """Попытка совершить действие после завершения игры."""
+    """Действие после завершения партии."""
     pass
 
 
 def log_calls(func):
-    """Декоратор для логирования вызовов методов движка."""
+    """Печатает в консоль имя метода и аргументы на входе и на выходе."""
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
         print(f"[LOG] -> {func.__name__}({args[1:]}, {kwargs})")
@@ -41,15 +43,17 @@ def log_calls(func):
 
 
 class DicePool:
-    """Контейнер для кубиков, эмулирующий встроенный список."""
+    """Обёртка над списком кубиков с доступом как к обычному списку."""
 
     def __init__(self):
         self._dice: list[int] = []
 
     def roll(self, count: int = 3) -> None:
+        """Бросает count кубиков, заменяя старые значения."""
         self._dice = [random.randint(1, 6) for _ in range(count)]
 
     def pop(self, index: int) -> int:
+        """Убирает и возвращает кубик по индексу."""
         return self._dice.pop(index)
 
     def append(self, value: int) -> None:
@@ -57,6 +61,7 @@ class DicePool:
         self._dice.append(value)
 
     def is_empty(self) -> bool:
+        """True, если кубиков не осталось."""
         return len(self._dice) == 0
 
     def __len__(self) -> int:
@@ -73,25 +78,31 @@ class DicePool:
 
 
 class BattleEngine:
-    def __init__(self, player: Player, enemies: list[Enemy]):
+    MAX_HAND = 4  # больше карт не влезает в ширину окна
+
+    def __init__(self, player: Player, enemies: list[Enemy], draw_pile=None):
         self.player = player
         self.enemies = enemies
         self.current_enemy_idx = 0
         self.enemy = self.enemies[self.current_enemy_idx]
+
+        self.draw_pile = list(draw_pile or [])
+        self.discard_pile: list = []
 
         self.dice_pool = DicePool()
         self._selected_dice_idx = None
         self.status_message = "Ваш ход! Выберите кубик и карту."
         self._game_state = "PLAYING"
 
-        self.turn = 0                 # номер хода
-        self.rerolls_left = 2         # лимит рероллов на бой (cards.py)
-        self.active_statuses = []     # статусы от карт (TODO: тикание)
+        self.turn = 0
+        self.rerolls_left = 2
+        self.active_statuses = []  # тикание статусов пока не реализовано
 
         self.start_player_turn()
 
     @property
     def selected_dice_idx(self):
+        """Индекс выбранного кубика или None."""
         return self._selected_dice_idx
 
     @selected_dice_idx.setter
@@ -108,6 +119,7 @@ class BattleEngine:
 
     @property
     def game_state(self) -> str:
+        """Текущее состояние: PLAYING, VICTORY или GAME_OVER."""
         return self._game_state
 
     @game_state.setter
@@ -120,15 +132,28 @@ class BattleEngine:
         self._game_state = value
 
     def start_player_turn(self):
+        """Начало хода: сброс брони, бросок кубиков, добор карт."""
         self.player.reset_block()
         self.turn += 1
         self.dice_pool.roll(3)
         self.selected_dice_idx = None
+        self._draw_cards()
         self.status_message = "Выберите кубик, затем карту."
+
+    def _draw_cards(self):
+        """Добирает руку до MAX_HAND; пустой сброс замешивается обратно."""
+        while len(self.player.deck) < self.MAX_HAND:
+            if not self.draw_pile:
+                if not self.discard_pile:
+                    break
+                self.draw_pile = self.discard_pile
+                self.discard_pile = []
+                random.shuffle(self.draw_pile)
+            self.player.deck.append(self.draw_pile.pop(0))
 
     @log_calls
     def select_dice(self, index: int):
-        """Выбор кубика кликом мыши."""
+        """Выбирает кубик по индексу (клик мыши)."""
         if 0 <= index < len(self.dice_pool):
             self.selected_dice_idx = index
             val = self.dice_pool[index]
@@ -138,7 +163,11 @@ class BattleEngine:
 
     @log_calls
     def try_play_card(self, card_index: int):
-        """Попытка сыграть карту выбранным кубиком."""
+        """Играет карту из руки выбранным кубиком.
+
+        Бросает NoDiceSelectedError, InvalidDiceForCardError или
+        GameOverError — их ловит main.py и показывает в статус-баре.
+        """
         if self.game_state != "PLAYING":
             raise GameOverError("Игра уже завершена!")
 
@@ -151,7 +180,10 @@ class BattleEngine:
         if not card.can_use(dice_val):
             raise InvalidDiceForCardError(dice_val, card.condition_desc)
 
-        # Контекст боя для новой системы карт (cards.py)
+        # сыгранная карта уходит в сброс
+        self.player.deck.pop(card_index)
+        self.discard_pile.append(card)
+
         ctx = BattleContext(
             dice_pool=list(self.dice_pool),
             spent_dice=[],
@@ -164,13 +196,12 @@ class BattleEngine:
         result = card.play(ctx, dice_val)
         self.rerolls_left = ctx.rerolls_left
 
-        # Тратим кубик
         self.dice_pool.pop(self.selected_dice_idx)
         self.selected_dice_idx = None
 
         self.status_message = f"Использована '{card.name}' ({dice_val})!"
 
-        # Обработка возврата карты: спец-действия и статусы
+        # карта может вернуть спец-действие (реролл) или список статусов
         if isinstance(result, dict) and result.get("action") == "reroll":
             new_val = random.randint(1, 6)
             self.dice_pool.append(new_val)
@@ -184,7 +215,7 @@ class BattleEngine:
 
     @log_calls
     def end_player_turn(self):
-        """Завершение хода игрока и атака врага."""
+        """Конец хода игрока: атака врага, затем новый ход или поражение."""
         if self.game_state != "PLAYING":
             return
 
@@ -198,7 +229,7 @@ class BattleEngine:
             self.start_player_turn()
 
     def _check_enemy_status(self):
-        """Проверка, повержен ли текущий враг."""
+        """Переключает на следующего врага или завершает бой победой."""
         if not self.enemy.is_alive():
             self.current_enemy_idx += 1
             if self.current_enemy_idx < len(self.enemies):

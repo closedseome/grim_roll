@@ -1,8 +1,9 @@
 import pygame
 import sys
+import random
 
 from entities import Player, Enemy
-from cards import build_starting_deck, build_starting_hand
+from cards import build_starting_deck, build_starting_hand, PunctureCard
 from engine import (
     BattleEngine,
     GameError,
@@ -14,12 +15,16 @@ from ui import GraphicalUI
 
 
 def create_game() -> BattleEngine:
+    """Собирает новую партию: игрок со стартовой рукой и список врагов."""
     player = Player(name="Искатель", max_hp=50)
 
-    # Новая система карт: колода из реестра, стартовая рука в player.deck
-    # (ui.py рисует именно player.deck). 3 карты — чтобы помещались в окно.
     deck = build_starting_deck()
-    player.deck = build_starting_hand(deck, hand_size=3)
+    random.shuffle(deck)  # без шафла рука раздаётся по порядку списка
+
+    # "Укол" лежит в руке всегда, остальное добирается из колоды
+    hand = [PunctureCard()]
+    hand += build_starting_hand(deck, hand_size=3)
+    player.deck = hand
 
     enemies = [
         Enemy(name="Скелет-воин", max_hp=20, base_damage=5),
@@ -27,10 +32,12 @@ def create_game() -> BattleEngine:
         Enemy(name="Некромант (Босс)", max_hp=45, base_damage=9),
     ]
 
-    return BattleEngine(player, enemies)
+    # остаток колоды уходит в движок как стопка добора
+    return BattleEngine(player, enemies, draw_pile=deck)
 
 
 def main():
+    """Главный цикл: события pygame, отрисовка, 60 FPS."""
     ui = GraphicalUI(width=900, height=600)
     engine = create_game()
     clock = pygame.time.Clock()
@@ -42,6 +49,8 @@ def main():
                 sys.exit()
 
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                # неверные ходы движок бросает исключениями,
+                # здесь они превращаются в текст статус-бара
                 try:
                     ui.handle_click(event.pos, engine)
                 except NoDiceSelectedError as e:
