@@ -38,7 +38,7 @@ def create_game() -> BattleEngine:
 
 def main():
     """Главный цикл: события pygame, отрисовка, 60 FPS."""
-    ui = GraphicalUI(width=1500, height=900)
+    ui = GraphicalUI(width=1000, height=600)
     engine = create_game()
     clock = pygame.time.Clock()
 
@@ -62,10 +62,15 @@ def main():
                 except GameError as e:
                     engine.status_message = f"Ошибка: {e}"
 
-            # Рестарт игры на клавишу R после победы или поражения
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_r:
-                if engine.game_state in ("VICTORY", "GAME_OVER"):
-                    engine = create_game()
+            if event.type == pygame.KEYDOWN:
+                # Полноэкранный режим на F11
+                if event.key == pygame.K_F11:
+                    ui.toggle_fullscreen()
+
+                # Рестарт игры на клавишу R после победы или поражения
+                if event.key == pygame.K_r:
+                    if engine.game_state in ("VICTORY", "GAME_OVER"):
+                        engine = create_game()
 
         ui.draw(engine)
         clock.tick(60)

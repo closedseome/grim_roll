@@ -15,11 +15,14 @@ ASSETS_DIR = "assets"
 
 
 class GraphicalUI:
-    def __init__(self, width: int = 1500, height: int = 900):
+    def __init__(self, width: int = 1000, height: int = 600):
         pygame.init()
-        self.width = width
-        self.height = height
-        self.screen = pygame.display.set_mode((width, height))
+        self.width = 1500
+        self.height = 900
+        self.window_size = (width, height)
+        self.fullscreen = False
+        self.screen = pygame.display.set_mode(self.window_size)
+        self.canvas = pygame.Surface((self.width, self.height))
         pygame.display.set_caption("GRIM ROLL")
 
         self.font_large = pygame.font.SysFont("arial", 26, bold=True)
@@ -42,6 +45,14 @@ class GraphicalUI:
         self.card_rects = []
         self.end_turn_rect = pygame.Rect(0, 0, 210, 48)
         self.end_turn_rect.center = (self.width // 2, self.height - 36)
+
+    def toggle_fullscreen(self):
+        """Переключает полноэкранный режим по F11."""
+        self.fullscreen = not self.fullscreen
+        if self.fullscreen:
+            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        else:
+            self.screen = pygame.display.set_mode(self.window_size)
 
     def _load_image(
         self,
@@ -73,23 +84,23 @@ class GraphicalUI:
 
     def draw(self, engine: BattleEngine):
         if self.bg_image is not None:
-            self.screen.blit(self.bg_image, (0, 0))
+            self.canvas.blit(self.bg_image, (0, 0))
         else:
-            self.screen.fill(BG_COLOR)
+            self.canvas.fill(BG_COLOR)
 
-        mouse_pos = pygame.mouse.get_pos()
+        mouse_pos = self._to_canvas_pos(pygame.mouse.get_pos())
 
         # 1. Верхняя панель: этап слева, подсказка строго по центру сверху
         stage_text = self.font_med.render(
             f"Этап: {engine.current_enemy_idx + 1} / {len(engine.enemies)}", True, TEXT_COLOR
         )
-        self.screen.blit(stage_text, (40, 22))
+        self.canvas.blit(stage_text, (40, 22))
 
         msg_text = self.font_med.render(engine.status_message, True, DICE_SELECTED)
         msg_rect = msg_text.get_rect(center=(self.width // 2, 34))
-        self.screen.blit(msg_text, msg_rect)
+        self.canvas.blit(msg_text, msg_rect)
 
-        # 2. Персонажи — без изменений
+        # 2. Персонажи симметрично относительно центра экрана
         enemy_sprite = self._get_enemy_sprite(engine.enemy.name)
         player_center_x = int(self.width * 0.25)
         enemy_center_x = int(self.width * 0.75)
@@ -110,7 +121,7 @@ class GraphicalUI:
             sprite=enemy_sprite,
         )
 
-        # 3. Кубики — сдвинуты ниже
+        # 3. Кубики по центру окна под персонажами
         self.dice_rects.clear()
         dice_size = 56
         dice_gap = 18
@@ -130,13 +141,13 @@ class GraphicalUI:
                 self.dice_rects.append(rect)
 
                 color = DICE_SELECTED if i == engine.selected_dice_idx else DICE_COLOR
-                pygame.draw.rect(self.screen, color, rect, border_radius=10)
+                pygame.draw.rect(self.canvas, color, rect, border_radius=10)
 
                 val_surf = self.font_large.render(str(val), True, (20, 20, 20))
                 val_rect = val_surf.get_rect(center=rect.center)
-                self.screen.blit(val_surf, val_rect)
+                self.canvas.blit(val_surf, val_rect)
 
-        # 4. Карты — сдвинуты ниже вслед за кубиками
+        # 4. Карты покомпактнее внизу экрана
         self.card_rects.clear()
         card_w, card_h = 205, 185
         spacing = 22
@@ -156,20 +167,28 @@ class GraphicalUI:
                 self.card_rects.append(rect)
 
                 color = CARD_HOVER if rect.collidepoint(mouse_pos) else CARD_COLOR
-                pygame.draw.rect(self.screen, color, rect, border_radius=12)
-                pygame.draw.rect(self.screen, (100, 110, 140), rect, width=2, border_radius=12)
+                pygame.draw.rect(self.canvas, color, rect, border_radius=12)
+                pygame.draw.rect(self.canvas, (100, 110, 140), rect, width=2, border_radius=12)
 
                 name_surf = self.font_card_title.render(card.name, True, TEXT_COLOR)
                 cond_surf = self.font_small.render(f"[{card.condition_desc}]", True, DICE_SELECTED)
-                self.screen.blit(name_surf, (rect.x + 14, rect.y + 14))
-                self.screen.blit(cond_surf, (rect.x + 14, rect.y + 42))
+                self.canvas.blit(name_surf, (rect.x + 14, rect.y + 14))
+                self.canvas.blit(cond_surf, (rect.x + 14, rect.y + 42))
 
                 self._draw_wrapped_text(card.description, rect.x + 14, rect.y + 72, card_w - 28)
 
         # 5. Кнопка "Закончить ход" строго по центру снизу
-        pygame.draw.rect(self.screen, BTN_COLOR, self.end_turn_rect, border_radius=10)
+        pygame.draw.rect(self.canvas, BTN_COLOR, self.end_turn_rect, border_radius=10)
         btn_text = self.font_med.render("Конец хода", True, TEXT_COLOR)
-        self.screen.blit(btn_text, btn_text.get_rect(center=self.end_turn_rect.center))
+        self.canvas.blit(btn_text, btn_text.get_rect(center=self.end_turn_rect.center))
+
+        # Масштабируем виртуальный холст под текущий размер окна/экрана
+        out_w, out_h = self.screen.get_size()
+        if (out_w, out_h) != (self.width, self.height):
+            scaled = pygame.transform.smoothscale(self.canvas, (out_w, out_h))
+            self.screen.blit(scaled, (0, 0))
+        else:
+            self.screen.blit(self.canvas, (0, 0))
 
         pygame.display.flip()
 
@@ -186,29 +205,29 @@ class GraphicalUI:
         hud_x = center_x - hud_w // 2
         hud_box = pygame.Rect(hud_x, y, hud_w, hud_h)
 
-        pygame.draw.rect(self.screen, (28, 30, 42), hud_box, border_radius=10)
-        pygame.draw.rect(self.screen, color, hud_box, width=2, border_radius=10)
+        pygame.draw.rect(self.canvas, (28, 30, 42), hud_box, border_radius=10)
+        pygame.draw.rect(self.canvas, color, hud_box, width=2, border_radius=10)
 
         name_surf = self.font_hud_title.render(entity.name, True, TEXT_COLOR)
         hp_surf = self.font_hud_stat.render(f"HP: {entity.hp} / {entity.max_hp}", True, color)
         block_surf = self.font_hud_stat.render(f"Броня: {entity.block}", True, (180, 200, 255))
 
-        self.screen.blit(name_surf, (hud_x + 12, y + 7))
-        self.screen.blit(hp_surf, (hud_x + 12, y + 30))
-        self.screen.blit(block_surf, (hud_x + 12, y + 48))
+        self.canvas.blit(name_surf, (hud_x + 12, y + 7))
+        self.canvas.blit(hp_surf, (hud_x + 12, y + 30))
+        self.canvas.blit(block_surf, (hud_x + 12, y + 48))
 
         sprite_w, sprite_h = self.sprite_size
         sprite_x = center_x - sprite_w // 2
         sprite_y = y + hud_h + 10
 
         if sprite is not None:
-            self.screen.blit(sprite, (sprite_x, sprite_y))
+            self.canvas.blit(sprite, (sprite_x, sprite_y))
         else:
             placeholder = pygame.Rect(sprite_x, sprite_y, sprite_w, sprite_h)
-            pygame.draw.rect(self.screen, (38, 40, 52), placeholder, border_radius=12)
-            pygame.draw.rect(self.screen, color, placeholder, width=2, border_radius=12)
+            pygame.draw.rect(self.canvas, (38, 40, 52), placeholder, border_radius=12)
+            pygame.draw.rect(self.canvas, color, placeholder, width=2, border_radius=12)
             tag = self.font_small.render("Спрайт", True, (170, 175, 190))
-            self.screen.blit(tag, tag.get_rect(center=placeholder.center))
+            self.canvas.blit(tag, tag.get_rect(center=placeholder.center))
 
     def _draw_wrapped_text(self, text: str, x: int, y: int, max_width: int):
         """Перенос длинного описания карты по словам."""
@@ -226,19 +245,31 @@ class GraphicalUI:
 
         for i, line in enumerate(lines):
             surf = self.font_small.render(line, True, (200, 200, 210))
-            self.screen.blit(surf, (x, y + i * 18))
+            self.canvas.blit(surf, (x, y + i * 18))
+
+    def _to_canvas_pos(self, pos: tuple[int, int]) -> tuple[int, int]:
+        """Переводит координаты мыши из окна/экрана в координаты виртуального холста."""
+        out_w, out_h = self.screen.get_size()
+        if out_w == 0 or out_h == 0:
+            return pos
+        return (
+            int(pos[0] * self.width / out_w),
+            int(pos[1] * self.height / out_h),
+        )
 
     def handle_click(self, pos: tuple[int, int], engine: BattleEngine):
         """Передача кликов мыши в движок."""
+        mapped_pos = self._to_canvas_pos(pos)
+
         for i, rect in enumerate(self.dice_rects):
-            if rect.collidepoint(pos):
+            if rect.collidepoint(mapped_pos):
                 engine.select_dice(i)
                 return
 
         for i, rect in enumerate(self.card_rects):
-            if rect.collidepoint(pos):
+            if rect.collidepoint(mapped_pos):
                 engine.try_play_card(i)
                 return
 
-        if self.end_turn_rect.collidepoint(pos):
+        if self.end_turn_rect.collidepoint(mapped_pos):
             engine.end_player_turn()
