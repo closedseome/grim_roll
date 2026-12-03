@@ -38,7 +38,7 @@ def create_game() -> BattleEngine:
 
 def main():
     """Главный цикл: события pygame, отрисовка, 60 FPS."""
-    ui = GraphicalUI(width=1000, height=600)
+    ui = GraphicalUI(width=1500, height=900)
     engine = create_game()
     clock = pygame.time.Clock()
 
