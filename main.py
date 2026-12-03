@@ -16,7 +16,7 @@ from ui import GraphicalUI
 
 def create_game() -> BattleEngine:
     """Собирает новую партию: игрок со стартовой рукой и список врагов."""
-    player = Player(name="Искатель", max_hp=50)
+    player = Player(name="Ashwalker", max_hp=50)
 
     deck = build_starting_deck()
     random.shuffle(deck)  # без шафла рука раздаётся по порядку списка
@@ -27,9 +27,9 @@ def create_game() -> BattleEngine:
     player.deck = hand
 
     enemies = [
-        Enemy(name="Скелет-воин", max_hp=20, base_damage=5),
-        Enemy(name="Темный рыцарь", max_hp=30, base_damage=7),
-        Enemy(name="Некромант (Босс)", max_hp=45, base_damage=9),
+        Enemy(name="Marrow", max_hp=20, base_damage=5),
+        Enemy(name="Darkknight", max_hp=30, base_damage=7),
+        Enemy(name="Bonelord", max_hp=45, base_damage=9),
     ]
 
     # остаток колоды уходит в движок как стопка добора
@@ -38,7 +38,7 @@ def create_game() -> BattleEngine:
 
 def main():
     """Главный цикл: события pygame, отрисовка, 60 FPS."""
-    ui = GraphicalUI(width=900, height=600)
+    ui = GraphicalUI(width=1500, height=900)
     engine = create_game()
     clock = pygame.time.Clock()
 
@@ -62,10 +62,15 @@ def main():
                 except GameError as e:
                     engine.status_message = f"Ошибка: {e}"
 
-            # Рестарт игры на клавишу R после победы или поражения
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_r:
-                if engine.game_state in ("VICTORY", "GAME_OVER"):
-                    engine = create_game()
+            if event.type == pygame.KEYDOWN:
+                # Полноэкранный режим на F11
+                if event.key == pygame.K_F11:
+                    ui.toggle_fullscreen()
+
+                # Рестарт игры на клавишу R после победы или поражения
+                if event.key == pygame.K_r:
+                    if engine.game_state in ("VICTORY", "GAME_OVER"):
+                        engine = create_game()
 
         ui.draw(engine)
         clock.tick(60)
