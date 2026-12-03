@@ -51,9 +51,19 @@ class GraphicalUI:
         self.canvas = pygame.Surface((self.width, self.height))
         pygame.display.set_caption("GRIM ROLL")
 
+        # Состояние экрана: "menu" | "battle" | "settings"
+        self.screen_state = "menu"
+
+        # Настройки звука (0.0 .. 1.0)
+        self.sfx_volume = 0.8
+        self.music_volume = 0.6
+        self.dragging_slider: str | None = None
+
+        self.font_title = _pick_serif_font(54, bold=True)
         self.font_dice = _pick_serif_font(35, bold=True)
         self.font_med = _pick_serif_font(22, bold=True)
-        self.font_btn = _pick_serif_font(21, bold=True)
+        self.font_btn = _pick_serif_font(22, bold=True)
+        self.font_top_btn = _pick_serif_font(18, bold=True)
         self.font_card_title = _pick_serif_font(17, bold=True)
         self.font_hud_title = _pick_serif_font(21, bold=True)
         self.font_hud_stat = pygame.font.SysFont("arial", 16, bold=True)
@@ -62,14 +72,43 @@ class GraphicalUI:
 
         self.sprite_size = (240, 240)
 
+        self.menu_image = self._load_image(
+            "main_menu.png", size=(self.width, self.height), convert_alpha=False
+        )
         self.bg_image = self._load_image("bg.png", size=(self.width, self.height), convert_alpha=False)
         self.bg_dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         self.bg_dim.fill((10, 12, 18, 65))
+        self.settings_dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        self.settings_dim.fill((8, 10, 16, 130))
 
         self.player_sprite = self._load_image("player.png", size=self.sprite_size, convert_alpha=True)
         self.default_enemy_sprite = self._load_image("enemy.png", size=self.sprite_size, convert_alpha=True)
         self.enemy_sprites: dict[str, pygame.Surface | None] = {}
 
+        # Прямоугольники кнопок главного меню (точно под графику кнопок)
+        self.play_btn_rect = pygame.Rect(0, 0, 318, 40)
+        self.play_btn_rect.center = (self.width // 2, 382)
+
+        self.settings_btn_rect = pygame.Rect(0, 0, 318, 40)
+        self.settings_btn_rect.center = (self.width // 2, 448)
+
+        # Кнопка выхода в главное меню справа сверху в бою
+        self.menu_btn_rect = pygame.Rect(self.width - 156, 16, 132, 42)
+
+        # Элементы экрана настроек звука
+        panel_w, panel_h = 540, 380
+        self.settings_panel_rect = pygame.Rect(0, 0, panel_w, panel_h)
+        self.settings_panel_rect.center = (self.width // 2, self.height // 2)
+
+        slider_w = 380
+        slider_x = self.settings_panel_rect.centerx - slider_w // 2
+        self.sfx_slider_rect = pygame.Rect(slider_x, self.settings_panel_rect.y + 128, slider_w, 24)
+        self.music_slider_rect = pygame.Rect(slider_x, self.settings_panel_rect.y + 216, slider_w, 24)
+
+        self.back_btn_rect = pygame.Rect(0, 0, 220, 48)
+        self.back_btn_rect.center = (self.width // 2, self.settings_panel_rect.bottom - 52)
+
+        # Боевые клик-зоны
         self.dice_rects = []
         self.card_rects = []
         self.end_turn_rect = pygame.Rect(0, 0, 210, 44)
@@ -108,13 +147,195 @@ class GraphicalUI:
             )
         return self.enemy_sprites[key] or self.default_enemy_sprite
 
+    def _apply_volumes(self):
+        """Применяет текущие уровни громкости, если инициализирован микшер pygame."""
+        try:
+            if pygame.mixer.get_init():
+                pygame.mixer.music.set_volume(self.music_volume)
+                for ch_idx in range(pygame.mixer.get_num_channels()):
+                    ch = pygame.mixer.Channel(ch_idx)
+                    snd = ch.get_sound()
+                    if snd is not None:
+                        snd.set_volume(self.sfx_volume)
+        except pygame.error:
+            pass
+
+    def _set_slider_from_x(self, slider_rect: pygame.Rect, x: int) -> float:
+        ratio = (x - slider_rect.left) / max(1, slider_rect.width)
+        return max(0.0, min(1.0, ratio))
+
+    def draw(self, engine: BattleEngine):
+        mouse_pos = self._to_canvas_pos(pygame.mouse.get_pos())
+        mouse_down = pygame.mouse.get_pressed()[0]
+
+        if self.dragging_slider and mouse_down:
+            if self.dragging_slider == "sfx":
+                self.sfx_volume = self._set_slider_from_x(self.sfx_slider_rect, mouse_pos[0])
+            elif self.dragging_slider == "music":
+                self.music_volume = self._set_slider_from_x(self.music_slider_rect, mouse_pos[0])
+            self._apply_volumes()
+        elif not mouse_down:
+            self.dragging_slider = None
+
+        if self.screen_state == "menu":
+            self._draw_main_menu(mouse_pos, mouse_down)
+        elif self.screen_state == "settings":
+            self._draw_settings_screen(mouse_pos, mouse_down)
+        else:
+            self._draw_battle_screen(engine, mouse_pos, mouse_down)
+
+        out_w, out_h = self.screen.get_size()
+        if (out_w, out_h) != (self.width, self.height):
+            scaled = pygame.transform.smoothscale(self.canvas, (out_w, out_h))
+            self.screen.blit(scaled, (0, 0))
+        else:
+            self.screen.blit(self.canvas, (0, 0))
+
+        pygame.display.flip()
+
+    def _draw_main_menu(self, mouse_pos: tuple[int, int], mouse_down: bool):
+        """Рисует главный экран с фоном меню и аккуратной реакцией кнопок на наведение/нажатие."""
+        if self.menu_image is not None:
+            self.canvas.blit(self.menu_image, (0, 0))
+        elif self.bg_image is not None:
+            self.canvas.blit(self.bg_image, (0, 0))
+            self.canvas.blit(self.settings_dim, (0, 0))
+            title_surf = self.font_title.render("GRIM ROLL", True, GOLD_TEXT)
+            self.canvas.blit(title_surf, title_surf.get_rect(center=(self.width // 2, 165)))
+            board = pygame.Rect(0, 0, 500, 320)
+            board.center = (self.width // 2, 455)
+            pygame.draw.rect(self.canvas, HUD_BG, board, border_radius=12)
+            pygame.draw.rect(self.canvas, CARD_BORDER, board, width=3, border_radius=12)
+        else:
+            self.canvas.fill(BG_COLOR)
+
+        for rect, label in (
+            (self.play_btn_rect, "ИГРАТЬ"),
+            (self.settings_btn_rect, "НАСТРОЙКИ"),
+        ):
+            hovered = rect.collidepoint(mouse_pos)
+            pressed = hovered and mouse_down
+            draw_rect = rect.move(0, 2) if pressed else rect
+
+            if self.menu_image is not None:
+                # Ровная обводка точно по размеру кнопки
+                if pressed:
+                    overlay = pygame.Surface((draw_rect.w, draw_rect.h), pygame.SRCALPHA)
+                    pygame.draw.rect(overlay, (8, 10, 14, 85), overlay.get_rect(), border_radius=10)
+                    self.canvas.blit(overlay, draw_rect.topleft)
+                    pygame.draw.rect(self.canvas, (255, 220, 130), draw_rect, width=2, border_radius=10)
+                elif hovered:
+                    overlay = pygame.Surface((draw_rect.w, draw_rect.h), pygame.SRCALPHA)
+                    pygame.draw.rect(overlay, (255, 215, 120, 40), overlay.get_rect(), border_radius=10)
+                    self.canvas.blit(overlay, draw_rect.topleft)
+                    pygame.draw.rect(self.canvas, (255, 220, 130), draw_rect, width=2, border_radius=10)
+            else:
+                bg = CARD_BG_HOVER if hovered else CARD_BG
+                border = CARD_BORDER_HOVER if (hovered or pressed) else CARD_BORDER
+                pygame.draw.rect(self.canvas, bg, draw_rect, border_radius=8)
+                pygame.draw.rect(self.canvas, border, draw_rect, width=2, border_radius=8)
+                txt = self.font_btn.render(label, True, GOLD_TEXT if hovered else TEXT_COLOR)
+                self.canvas.blit(txt, txt.get_rect(center=draw_rect.center))
+
+    def _draw_settings_screen(self, mouse_pos: tuple[int, int], mouse_down: bool):
+        """Рисует экран настроек звука на том же тёмном фэнтези-фоне."""
+        if self.menu_image is not None:
+            self.canvas.blit(self.menu_image, (0, 0))
+        elif self.bg_image is not None:
+            self.canvas.blit(self.bg_image, (0, 0))
+        else:
+            self.canvas.fill(BG_COLOR)
+
+        self.canvas.blit(self.settings_dim, (0, 0))
+
+        panel = self.settings_panel_rect
+        pygame.draw.rect(self.canvas, HUD_BG, panel, border_radius=12)
+        pygame.draw.rect(self.canvas, CARD_BORDER, panel, width=3, border_radius=12)
+        pygame.draw.rect(
+            self.canvas, CARD_BORDER_INNER, panel.inflate(-10, -10), width=1, border_radius=9
+        )
+
+        header = self.font_med.render("НАСТРОЙКИ ЗВУКА", True, GOLD_TEXT)
+        self.canvas.blit(header, header.get_rect(centerx=panel.centerx, y=panel.y + 28))
+        self._draw_ornate_divider(
+            panel.left + 40, panel.right - 40, panel.y + 68, CARD_BORDER_INNER
+        )
+
+        self._draw_volume_slider(
+            label="Громкость звуков",
+            value=self.sfx_volume,
+            slider_rect=self.sfx_slider_rect,
+            mouse_pos=mouse_pos,
+        )
+        self._draw_volume_slider(
+            label="Громкость музыки",
+            value=self.music_volume,
+            slider_rect=self.music_slider_rect,
+            mouse_pos=mouse_pos,
+        )
+
+        back_hovered = self.back_btn_rect.collidepoint(mouse_pos)
+        back_pressed = back_hovered and mouse_down
+        back_rect = self.back_btn_rect.move(0, 2) if back_pressed else self.back_btn_rect
+        pygame.draw.rect(
+            self.canvas,
+            CARD_BG_HOVER if back_hovered else CARD_BG,
+            back_rect,
+            border_radius=8,
+        )
+        pygame.draw.rect(
+            self.canvas,
+            CARD_BORDER_HOVER if back_hovered else CARD_BORDER,
+            back_rect,
+            width=2,
+            border_radius=8,
+        )
+        back_txt = self.font_btn.render("Назад", True, GOLD_TEXT if back_hovered else TEXT_COLOR)
+        self.canvas.blit(back_txt, back_txt.get_rect(center=back_rect.center))
+
+    def _draw_volume_slider(
+        self, label: str, value: float, slider_rect: pygame.Rect, mouse_pos: tuple[int, int]
+    ):
+        percent = int(round(value * 100))
+        label_surf = self.font_med.render(f"{label}: {percent}%", True, TEXT_COLOR)
+        self.canvas.blit(label_surf, (slider_rect.x, slider_rect.y - 34))
+
+        track_h = 8
+        track_rect = pygame.Rect(
+            slider_rect.x,
+            slider_rect.centery - track_h // 2,
+            slider_rect.width,
+            track_h,
+        )
+        pygame.draw.rect(self.canvas, (28, 34, 48), track_rect, border_radius=4)
+        pygame.draw.rect(self.canvas, CARD_BORDER_INNER, track_rect, width=1, border_radius=4)
+
+        fill_w = int(track_rect.width * value)
+        if fill_w > 0:
+            fill_rect = pygame.Rect(track_rect.x, track_rect.y, fill_w, track_rect.height)
+            pygame.draw.rect(self.canvas, CARD_BORDER, fill_rect, border_radius=4)
+
+        knob_x = track_rect.x + fill_w
+        knob_rect = pygame.Rect(0, 0, 18, 28)
+        knob_rect.center = (knob_x, slider_rect.centery)
+        is_active = knob_rect.collidepoint(mouse_pos) or slider_rect.collidepoint(mouse_pos)
+        pygame.draw.rect(
+            self.canvas,
+            CARD_BORDER_HOVER if is_active else DICE_BG,
+            knob_rect,
+            border_radius=5,
+        )
+        pygame.draw.rect(self.canvas, DICE_BORDER, knob_rect, width=2, border_radius=5)
+
     def _draw_status_banner(self, message: str, center_y: int = 37):
         """Рисует аккуратную плашку с текстом статуса/события, тенью и золотыми акцентами."""
         if not message:
             return
 
         lower_msg = message.lower()
-        is_event = any(word in lower_msg for word in ("повержен", "появился", "победа", "поражение"))
+        is_event = any(
+            word in lower_msg for word in ("повержен", "появился", "победа", "поражение")
+        )
         text_color = GOLD_TEXT if is_event else TEXT_COLOR
         border_color = CARD_BORDER_HOVER if is_event else CARD_BORDER_INNER
 
@@ -127,14 +348,12 @@ class GraphicalUI:
         banner_rect = pygame.Rect(0, 0, banner_w, banner_h)
         banner_rect.center = (self.width // 2, center_y)
 
-        # Полупрозрачный тёмный фон баннера
         banner_bg = pygame.Surface((banner_rect.w, banner_rect.h), pygame.SRCALPHA)
         pygame.draw.rect(banner_bg, (12, 16, 26, 205), banner_bg.get_rect(), border_radius=8)
         self.canvas.blit(banner_bg, banner_rect.topleft)
 
         pygame.draw.rect(self.canvas, border_color, banner_rect, width=1, border_radius=8)
 
-        # Декоративные ромбики по краям баннера
         for rx in (banner_rect.left + 15, banner_rect.right - 15):
             ry = banner_rect.centery
             pygame.draw.polygon(
@@ -147,16 +366,16 @@ class GraphicalUI:
         self.canvas.blit(shadow_surf, text_rect.move(1, 2))
         self.canvas.blit(text_surf, text_rect)
 
-    def draw(self, engine: BattleEngine):
+    def _draw_battle_screen(
+        self, engine: BattleEngine, mouse_pos: tuple[int, int], mouse_down: bool
+    ):
         if self.bg_image is not None:
             self.canvas.blit(self.bg_image, (0, 0))
             self.canvas.blit(self.bg_dim, (0, 0))
         else:
             self.canvas.fill(BG_COLOR)
 
-        mouse_pos = self._to_canvas_pos(pygame.mouse.get_pos())
-
-        # 1. Верхняя панель: этап в рамке слева, оформленный баннер события/подсказки по центру
+        # 1. Верхняя панель: этап слева, баннер по центру, кнопка выхода в меню справа сверху
         stage_badge = pygame.Rect(24, 16, 162, 42)
         pygame.draw.rect(self.canvas, HUD_BG, stage_badge, border_radius=6)
         pygame.draw.rect(self.canvas, CARD_BORDER, stage_badge, width=2, border_radius=6)
@@ -166,6 +385,27 @@ class GraphicalUI:
         self.canvas.blit(stage_text, stage_text.get_rect(center=stage_badge.center))
 
         self._draw_status_banner(engine.status_message, center_y=37)
+
+        menu_hovered = self.menu_btn_rect.collidepoint(mouse_pos)
+        menu_pressed = menu_hovered and mouse_down
+        menu_draw_rect = self.menu_btn_rect.move(0, 2) if menu_pressed else self.menu_btn_rect
+        pygame.draw.rect(
+            self.canvas,
+            CARD_BG_HOVER if menu_hovered else HUD_BG,
+            menu_draw_rect,
+            border_radius=6,
+        )
+        pygame.draw.rect(
+            self.canvas,
+            CARD_BORDER_HOVER if menu_hovered else CARD_BORDER,
+            menu_draw_rect,
+            width=2,
+            border_radius=6,
+        )
+        menu_label = self.font_top_btn.render(
+            "Меню", True, GOLD_TEXT if menu_hovered else TEXT_COLOR
+        )
+        self.canvas.blit(menu_label, menu_label.get_rect(center=menu_draw_rect.center))
 
         # 2. Информация о персонажах сверху над зоной персонажей
         enemy_sprite = self._get_enemy_sprite(engine.enemy.name)
@@ -190,7 +430,7 @@ class GraphicalUI:
             sprite=enemy_sprite,
         )
 
-        # 3. Кубики — ещё ниже
+        # 3. Кубики
         self.dice_rects.clear()
         dice_size = 68
         dice_gap = 18
@@ -210,7 +450,7 @@ class GraphicalUI:
                 self.dice_rects.append(rect)
                 self._draw_ornate_die(rect, val, is_selected=(i == engine.selected_dice_idx))
 
-        # 4. Карточки — ещё ниже
+        # 4. Карточки
         self.card_rects.clear()
         card_w, card_h = 178, 174
         spacing = 12
@@ -232,25 +472,20 @@ class GraphicalUI:
 
         # 5. Кнопка "Конец хода" снизу по центру
         btn_hovered = self.end_turn_rect.collidepoint(mouse_pos)
+        btn_pressed = btn_hovered and mouse_down
+        btn_draw_rect = self.end_turn_rect.move(0, 2) if btn_pressed else self.end_turn_rect
         btn_color = BTN_BG_HOVER if btn_hovered else BTN_BG
-        pygame.draw.rect(self.canvas, btn_color, self.end_turn_rect, border_radius=8)
-        pygame.draw.rect(self.canvas, BTN_BORDER, self.end_turn_rect, width=2, border_radius=8)
-        inner_btn = self.end_turn_rect.inflate(-6, -6)
+        pygame.draw.rect(self.canvas, btn_color, btn_draw_rect, border_radius=8)
+        pygame.draw.rect(self.canvas, BTN_BORDER, btn_draw_rect, width=2, border_radius=8)
+        inner_btn = btn_draw_rect.inflate(-6, -6)
         pygame.draw.rect(self.canvas, (64, 128, 92), inner_btn, width=1, border_radius=6)
 
         btn_text = self.font_btn.render("Конец хода", True, TEXT_COLOR)
-        self.canvas.blit(btn_text, btn_text.get_rect(center=self.end_turn_rect.center))
+        self.canvas.blit(btn_text, btn_text.get_rect(center=btn_draw_rect.center))
 
-        out_w, out_h = self.screen.get_size()
-        if (out_w, out_h) != (self.width, self.height):
-            scaled = pygame.transform.smoothscale(self.canvas, (out_w, out_h))
-            self.screen.blit(scaled, (0, 0))
-        else:
-            self.screen.blit(self.canvas, (0, 0))
-
-        pygame.display.flip()
-
-    def _blit_centered_glyph(self, font: pygame.font.Font, text: str, center: tuple[int, int], color: tuple):
+    def _blit_centered_glyph(
+        self, font: pygame.font.Font, text: str, center: tuple[int, int], color: tuple
+    ):
         """Центрирует символ/число по реальному контуру пикселей глифа."""
         surf = font.render(text, True, color)
         bbox = surf.get_bounding_rect()
@@ -286,7 +521,9 @@ class GraphicalUI:
             pygame.draw.circle(self.canvas, filigree_col, (cx, cy), 2)
 
         val_str = str(value)
-        self._blit_centered_glyph(self.font_dice, val_str, (rect.centerx + 1, rect.centery + 2), (185, 174, 150))
+        self._blit_centered_glyph(
+            self.font_dice, val_str, (rect.centerx + 1, rect.centery + 2), (185, 174, 150)
+        )
         self._blit_centered_glyph(self.font_dice, val_str, rect.center, (28, 24, 20))
 
     def _draw_ornate_card(self, rect: pygame.Rect, card, is_hovered: bool):
@@ -393,7 +630,9 @@ class GraphicalUI:
 
         pygame.draw.rect(self.canvas, HUD_BG, hud_box, border_radius=7)
         pygame.draw.rect(self.canvas, bar_color, hud_box, width=2, border_radius=7)
-        pygame.draw.rect(self.canvas, CARD_BORDER_INNER, hud_box.inflate(-4, -4), width=1, border_radius=5)
+        pygame.draw.rect(
+            self.canvas, CARD_BORDER_INNER, hud_box.inflate(-4, -4), width=1, border_radius=5
+        )
 
         name_surf = self.font_hud_title.render(entity.name, True, name_color)
         self.canvas.blit(name_surf, name_surf.get_rect(centerx=hud_box.centerx, y=hud_y + 5))
@@ -408,7 +647,9 @@ class GraphicalUI:
         hp_ratio = max(0.0, min(1.0, entity.hp / max(1, entity.max_hp)))
         fill_w = int(bar_w * hp_ratio)
         if fill_w > 0:
-            pygame.draw.rect(self.canvas, bar_color, pygame.Rect(bar_x, bar_y, fill_w, bar_h), border_radius=4)
+            pygame.draw.rect(
+                self.canvas, bar_color, pygame.Rect(bar_x, bar_y, fill_w, bar_h), border_radius=4
+            )
 
         stat_label = f"HP: {entity.hp} / {entity.max_hp}"
         if entity.block > 0:
@@ -452,6 +693,33 @@ class GraphicalUI:
 
     def handle_click(self, pos: tuple[int, int], engine: BattleEngine):
         mapped_pos = self._to_canvas_pos(pos)
+
+        if self.screen_state == "menu":
+            if self.play_btn_rect.collidepoint(mapped_pos):
+                self.screen_state = "battle"
+            elif self.settings_btn_rect.collidepoint(mapped_pos):
+                self.screen_state = "settings"
+            return
+
+        if self.screen_state == "settings":
+            if self.sfx_slider_rect.collidepoint(mapped_pos):
+                self.sfx_volume = self._set_slider_from_x(self.sfx_slider_rect, mapped_pos[0])
+                self.dragging_slider = "sfx"
+                self._apply_volumes()
+            elif self.music_slider_rect.collidepoint(mapped_pos):
+                self.music_volume = self._set_slider_from_x(self.music_slider_rect, mapped_pos[0])
+                self.dragging_slider = "music"
+                self._apply_volumes()
+            elif self.back_btn_rect.collidepoint(mapped_pos):
+                self.dragging_slider = None
+                self.screen_state = "menu"
+            return
+
+        # Экран боя ("battle")
+        if self.menu_btn_rect.collidepoint(mapped_pos):
+            self.dragging_slider = None
+            self.screen_state = "menu"
+            return
 
         for i, rect in enumerate(self.dice_rects):
             if rect.collidepoint(mapped_pos):
