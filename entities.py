@@ -117,7 +117,7 @@ class Entity:
 
 
 class Player(Entity):
-    def __init__(self, name: str = "Искатель", max_hp: int = 50):
+    def __init__(self, name: str = "Ashwalker", max_hp: int = 50):
         super().__init__(name, max_hp)
         self.deck = []  # Рука/колода карт игрока
 
@@ -150,7 +150,7 @@ class Enemy(Entity):
 
 class SkeletonWarrior(Enemy):
     """Обычный враг: чередует атаку и защиту."""
-    def __init__(self, name: str = "Скелет-воин", max_hp: int = 24, base_damage: int = 6):
+    def __init__(self, name: str = "Marrow", max_hp: int = 24, base_damage: int = 6):
         super().__init__(name, max_hp, base_damage)
 
     def take_turn(self, player: Player) -> None:
@@ -173,7 +173,7 @@ class SkeletonWarrior(Enemy):
 class CatacombGuardian(Enemy):
     """Босс 1: Танк. Копит броню и наносит тяжёлый удар раз в 3 хода."""
     def __init__(self):
-        super().__init__(name="Страж Катакомб", max_hp=45, base_damage=7)
+        super().__init__(name="Gravewarden", max_hp=45, base_damage=7)
         self.next_intent = "Удар щитом (7)"
 
     def take_turn(self, player: Player) -> None:
@@ -200,7 +200,7 @@ class CatacombGuardian(Enemy):
 class PlagueAlchemist(Enemy):
     """Босс 2: Дебаффер. Накладывает Яд и Слабость на игрока, подлечивается."""
     def __init__(self):
-        super().__init__(name="Чумной Алхимик", max_hp=55, base_damage=6)
+        super().__init__(name="Plaguewright", max_hp=55, base_damage=6)
         self.next_intent = "Ядовитый дротик (6 + Яд)"
 
     def take_turn(self, player: Player) -> None:
@@ -230,7 +230,7 @@ class PlagueAlchemist(Enemy):
 class BloodBerserker(Enemy):
     """Босс 3: Берсерк. Впадает в ярость при HP < 50% и бьёт сильнее."""
     def __init__(self):
-        super().__init__(name="Кровавый Берсерк", max_hp=65, base_damage=8)
+        super().__init__(name="Bloodfrenzy", max_hp=65, base_damage=8)
         self.enraged = False
         self.next_intent = "Яростный выпад (8)"
 
@@ -259,6 +259,6 @@ class BloodBerserker(Enemy):
 class BoneOverlord(Enemy):
     """Босс 4 (Финальный): Повелитель Костей. Комбинирует Уязвимость, броню и мощные атаки."""
     def __init__(self):
-        super().__init__(name="Повелитель Костей", max_hp=85, base_damage=9)
+        super().__init__(name="Skeletarch", max_hp=85, base_damage=9)
         self.next_intent = "Проклятие хрупкости (Уязвимость)"
 
