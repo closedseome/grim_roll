@@ -78,7 +78,25 @@ class DicePool:
 
 class BattleEngine:
     MAX_HAND = 4  # больше карт не влезает в ширину окна
-
+    def reset(self) -> None:
+        """Полный сброс боя: здоровье, колода, рука, кубики, статусы."""
+        deck = build_starting_deck()
+        random.shuffle(deck)
+        self.player.hp = self.player.max_hp
+        self.player.block = 0
+        self.player.deck = [PunctureCard()] + build_starting_hand(deck, hand_size=3)
+        self.draw_pile = deck
+        self.discard_pile = []
+        for e in self.enemies:
+            e.hp = e.max_hp
+            e.block = 0
+        self.current_enemy_idx = 0
+        self.enemy = self.enemies[0]
+        self.turn = 0
+        self.rerolls_left = 2
+        self.active_statuses = []
+        self._game_state = "PLAYING"
+        self.start_player_turn()
     def __init__(self, player: Player, enemies: list[Enemy], draw_pile=None):
         self.player = player
         self.enemies = enemies
